@@ -2540,6 +2540,15 @@ func newRESTMux(client *whatsmeow.Client, messageStore *MessageStore, port int, 
 	auth := func(h http.HandlerFunc) http.HandlerFunc {
 		return withAuth(token, allowedHosts, h)
 	}
+	// write wraps endpoints that act as the account owner; they are refused
+	// when the bridge runs read-only (see readonly.go).
+	readOnly := readOnlyFromEnv()
+	if readOnly {
+		fmt.Println("Bridge is READ-ONLY: send, react, mark-read and typing are disabled")
+	}
+	write := func(h http.HandlerFunc) http.HandlerFunc {
+		return auth(denyIfReadOnly(readOnly, h))
+	}
 	mux := http.NewServeMux()
 
 	// On-demand history sync endpoint (see history_ondemand.go)
@@ -2561,7 +2570,7 @@ func newRESTMux(client *whatsmeow.Client, messageStore *MessageStore, port int, 
 	}))
 
 	// Handler for sending messages
-	mux.HandleFunc("/api/send", auth(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/send", write(func(w http.ResponseWriter, r *http.Request) {
 		// Only allow POST requests
 		if r.Method != http.MethodPost {
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -2630,7 +2639,7 @@ func newRESTMux(client *whatsmeow.Client, messageStore *MessageStore, port int, 
 	}))
 
 	// Handler for explicitly sending read receipts for selected messages.
-	mux.HandleFunc("/api/mark-read", auth(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/mark-read", write(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 			return
@@ -2740,7 +2749,7 @@ func newRESTMux(client *whatsmeow.Client, messageStore *MessageStore, port int, 
 	}))
 
 	// Handler for sending (or removing) emoji reactions
-	mux.HandleFunc("/api/react", auth(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/react", write(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 			return
@@ -2855,7 +2864,7 @@ func newRESTMux(client *whatsmeow.Client, messageStore *MessageStore, port int, 
 	}))
 
 	// Handler for sending typing indicator
-	mux.HandleFunc("/api/typing", auth(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/typing", write(func(w http.ResponseWriter, r *http.Request) {
 		// Only allow POST requests
 		if r.Method != http.MethodPost {
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
